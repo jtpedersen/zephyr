@@ -48,6 +48,31 @@ def main():
 
 
 
+        for node in edt.nodes:
+
+            def val(key):
+                if hasattr(node, key):
+                    return getattr(node, key)
+            
+            def kv(key):
+                header_file.write(f'\tstatic constexpr auto {key} = "{str(val(key))}";\n')
+            def comment(key):
+                header_file.write(f'/* {key} \n {str(val(key))}\n */\n')
+
+            comment("description")                    
+            header_file.write(f'struct {val("name")} {{\n')
+            kv("label")
+            kv("path")
+
+            kv("addr")
+            kv("status")
+            kv("parent")
+            comment("aliases")
+            header_file.write("};\n\n")
+        
+
+
+
 def node_z_path_id(node: edtlib.Node) -> str:
     # Return the node specific bit of the node's path identifier:
     #
