@@ -107,12 +107,17 @@ set(GEN_EDT_SCRIPT              ${DT_SCRIPTS}/gen_edt.py)
 # This generates DT information needed by the C macro APIs,
 # along with a few other things.
 set(GEN_DEFINES_SCRIPT          ${DT_SCRIPTS}/gen_defines.py)
+set(GEN_ZPP_DEFINES_SCRIPT          ${DT_SCRIPTS}/gen_zpp_defines.py)
 # The edtlib.EDT object in pickle format.
 set(EDT_PICKLE                  ${PROJECT_BINARY_DIR}/edt.pickle)
 # The generated file containing the final DTS, for debugging.
 set(ZEPHYR_DTS                  ${PROJECT_BINARY_DIR}/zephyr.dts)
 # The generated C header needed by <zephyr/devicetree.h>
 set(DEVICETREE_GENERATED_H      ${BINARY_DIR_INCLUDE_GENERATED}/devicetree_generated.h)
+
+# The generated CPP header needed by <zephyr/devicetree.h>
+set(ZPP_DEVICETREE_GENERATED_H      ${BINARY_DIR_INCLUDE_GENERATED}/zpp/devicetree_generated.h)
+
 # Generated build system internals.
 set(DTS_POST_CPP                ${PROJECT_BINARY_DIR}/zephyr.dts.pre)
 set(DTS_DEPS                    ${PROJECT_BINARY_DIR}/zephyr.dts.d)
@@ -276,6 +281,7 @@ set_property(DIRECTORY APPEND PROPERTY
   ${DTS_INCLUDE_FILES}
   ${GEN_EDT_SCRIPT}
   ${GEN_DEFINES_SCRIPT}
+  ${GEN_ZPP_DEFINES_SCRIPT}
   ${GEN_DRIVER_KCONFIG_SCRIPT}
   )
 
@@ -332,6 +338,31 @@ execute_process(
 zephyr_file_copy(${DEVICETREE_GENERATED_H}.new ${DEVICETREE_GENERATED_H} ONLY_IF_DIFFERENT)
 file(REMOVE ${DEVICETREE_GENERATED_H}.new)
 message(STATUS "Generated devicetree_generated.h: ${DEVICETREE_GENERATED_H}")
+
+#
+# Run GEN_ZPP_DEFINES_SCRIPT.
+#
+
+get_filename_component(zpp_dir "${ZPP_DEVICETREE_GENERATED_H}" DIRECTORY)
+file(MAKE_DIRECTORY "${zpp_dir}")
+
+set(CMD_GEN_ZPP_DEFINES ${PYTHON_EXECUTABLE} ${GEN_ZPP_DEFINES_SCRIPT}
+--header-out ${ZPP_DEVICETREE_GENERATED_H}.new
+--edt-pickle ${EDT_PICKLE}
+${EXTRA_GEN_DEFINES_ARGS}
+)
+
+execute_process(
+  COMMAND ${CMD_GEN_ZPP_DEFINES}
+  WORKING_DIRECTORY ${PROJECT_BINARY_DIR}
+  COMMAND_ERROR_IS_FATAL ANY
+  )
+zephyr_file_copy(${ZPP_DEVICETREE_GENERATED_H}.new ${ZPP_DEVICETREE_GENERATED_H} ONLY_IF_DIFFERENT)
+file(REMOVE ${ZPP_DEVICETREE_GENERATED_H}.new)
+message(STATUS "Generated devicetree_generated.h: ${ZPP_DEVICETREE_GENERATED_H}")
+
+
+
 
 #
 # Run GEN_DRIVER_KCONFIG_SCRIPT.
