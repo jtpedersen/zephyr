@@ -15,9 +15,11 @@ struct led0 {
 	inline static const gpio_dt_spec dt_spec = GPIO_DT_SPEC_GET(LED0_NODE, gpios);
 };
 
-static_assert(isDTSpecType<led0, gpio_dt_spec>, "valid led_0");
 
-} // namespace ZPP::DT
+
+ } // namespace ZPP::DT
+
+static_assert(isDTSpecType<led0, gpio_dt_spec>, "valid led_0");
 
 int main(void)
 {

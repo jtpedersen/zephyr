@@ -1,5 +1,6 @@
 #pragma once
 
+#include <zephyr/zpp/devicetree_generated.h>
 #include <zephyr/zpp/drivers/glue/gpio.h>
 
 namespace ZPP

@@ -21,6 +21,7 @@ import pickle
 import re
 import sys
 from typing import Iterable, NoReturn, Optional
+from pprint import pp
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'python-devicetree',
                                 'src'))
@@ -28,6 +29,41 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'python-devicetree',
 import edtlib_logger
 from devicetree import edtlib
 
+def member(k, v):
+    print(f"static constexpr auto {k} = {v};")
+
+def prop_member(key, prop):
+    if hasattr(prop, key):
+        val = getattr(prop, key)
+        if val:
+            return member(key, val)
+
+
+def print_dt_spec(data):
+    name = {data.basename}
+    for n in name:
+        print(f"inline static const {n}_dt_spec dt_spec = {n.upper()}_DT_SPEC_GET(LED0_NODE, {n}s);")
+    
+def print_member_data(data):
+    for cd in data:
+        c = cd.controller
+        if hasattr(cd, "basename"):
+            print_dt_spec(cd)
+        prop_member("basename", cd)
+        prop_member("name", cd)
+        for k, v in cd.data.items():
+            member(k,v)
+
+def print_data(props):
+    for k, v in props.items():
+#        print(f"***{k}")
+        if v.type == 'phandle-array':
+   #         pp(v.val)
+            # data = v["data"]
+            # basename= v.spec["basename"]
+            print_member_data(v.val, )
+        #pp(v)
+        
 
 def main():
     global header_file
@@ -42,6 +78,17 @@ def main():
 
     flash_area_num = 0
 
+    pp(f"edt.label2node{edt.label2node}")
+
+    for label,node in edt.label2node.items():
+        
+        print(f"struct {label} {{")
+        print_data(node.props)
+        #pp(node.props)
+        
+        print("};\n")
+        
+    return
     # Create the generated header.
     with open(args.header_out, "w", encoding="utf-8") as header_file:
         write_top_comment(edt)
@@ -61,17 +108,53 @@ def main():
 
             comment("description")                    
             header_file.write(f'struct {val("name")} {{\n')
+            header_file.write(f'classifed as {classify_driver(node)}"')
             kv("label")
             kv("path")
 
             kv("addr")
             kv("status")
             kv("parent")
-            comment("aliases")
+            #comment("aliases")
             header_file.write("};\n\n")
         
 
+def classify_driver(node):
+    print("\n")
+    if not node.status == "okay":
+        print(f'{node.name} status={node.status}')
+        return None
 
+    path = node.binding_path
+    if not path:
+        print(f"No binding path for node {node.name}")
+        return None
+    print(f"{node.name} has {path},\n\t{node.compats} \n\t{node.matching_compat}")
+    print(f"\n\t{node.props}")
+    if "gpio" in path:
+        return "gpio"
+    elif "i2c" in path:
+        return "i2c"
+    elif "pwm" in path:
+        return "pwm"
+    elif "spi" in path:
+        return "spi"
+    elif "uart" in path:
+        return "uart"
+    else:
+        return "unknown"
+
+            
+#def write_gpio_node(n, out):
+# namespace DT
+# {
+
+# #define LED0_NODE DT_ALIAS(led0)
+
+# struct led_0 {
+# 	inline static const gpio_dt_spec dt_spec = GPIO_DT_SPEC_GET(LED0_NODE, gpios);
+# };
+            
 
 def node_z_path_id(node: edtlib.Node) -> str:
     # Return the node specific bit of the node's path identifier:
