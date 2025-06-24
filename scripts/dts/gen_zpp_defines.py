@@ -58,6 +58,30 @@ def classify_driver(node: edtlib.Node) -> Optional[str]:
     return "unknown"
 
 
+# List of common C++ keywords to avoid conflicts
+CPP_KEYWORDS = [
+    "alignas", "alignof", "and", "and_eq", "asm", "atomic_cancel", "atomic_commit", "atomic_noexcept",
+    "auto", "bitand", "bitor", "bool", "break", "case", "catch", "char", "char8_t", "char16_t",
+    "char32_t", "class", "compl", "concept", "const", "consteval", "constexpr", "constinit",
+    "const_cast", "continue", "co_await", "co_return", "co_yield", "decltype", "default", "delete",
+    "do", "double", "dynamic_cast", "else", "enum", "explicit", "export", "extern", "false",
+    "float", "for", "friend", "goto", "if", "inline", "int", "long", "mutable", "namespace",
+    "new", "noexcept", "not", "not_eq", "nullptr", "operator", "or", "or_eq", "private",
+    "protected", "public", "reflexpr", "register", "reinterpret_cast", "requires", "return",
+    "short", "signed", "sizeof", "static", "static_assert", "static_cast", "struct", "switch",
+    "synchronized", "template", "this", "thread_local", "throw", "true", "try", "typedef",
+    "typeid", "typename", "union", "unsigned", "using", "virtual", "void", "volatile",
+    "wchar_t", "while", "xor", "xor_eq"
+]
+
+def format_property_name_for_cpp(original_prop_name: str) -> str:
+    """Converts a devicetree property name to a C++ safe identifier."""
+    cpp_name = str2ident(original_prop_name)
+    if cpp_name in CPP_KEYWORDS:
+        cpp_name = f"prop_{cpp_name}"
+    return cpp_name
+
+
 def cpp_value_repr(prop: edtlib.Property) -> Optional[str]:
     # Converts property value to a C++ constexpr string representation.
     prop_type = prop.type
@@ -138,12 +162,14 @@ def generate_dt_spec_and_props(header_file, node: edtlib.Node, label_str: str, d
     for prop_name, prop_obj in node.props.items():
         if prop_name == dt_spec_prop_name and prop_obj.type == "phandle-array":
             continue 
-        if prop_name == "label": 
+        if prop_name == "label":
             value_str = cpp_value_repr(prop_obj)
             if value_str is not None:
-                header_file.write(f"\tstatic constexpr auto prop_{str2ident(prop_name)} = {value_str};\n")
+                # "label" is a common DTS property name, prefix it to be safe and consistent
+                cpp_safe_label_prop_name = format_property_name_for_cpp("prop_label")
+                header_file.write(f"\tstatic constexpr auto {cpp_safe_label_prop_name} = {value_str};\n")
             continue
-        
+
         if prop_obj.type in ["phandle-array", "phandle", "phandles", "path", "compound"]:
             if prop_name not in ["reg", "interrupts"]: # Allow simple reg/interrupts if cpp_value_repr handles them
                 # header_file.write(f"\t// Property '{prop_name}' of type '{prop_obj.type}' skipped for constexpr.\n")
@@ -151,11 +177,7 @@ def generate_dt_spec_and_props(header_file, node: edtlib.Node, label_str: str, d
 
         value_str = cpp_value_repr(prop_obj)
         if value_str is not None:
-            prop_cpp_name = str2ident(prop_name)
-            # List of common C++ keywords to avoid conflicts
-            cpp_keywords = ["register", "class", "namespace", "new", "delete", "default", "private", "public", "protected", "operator", "template", "typename", "this", "throw", "try", "catch", "virtual", "explicit", "export", "friend", "mutable", "static_cast", "dynamic_cast", "const_cast", "reinterpret_cast", "typeid", "alignas", "alignof", "asm", "atomic_cancel", "atomic_commit", "atomic_noexcept", "auto", "bitand", "bitor", "bool", "break", "case", "char", "char8_t", "char16_t", "char32_t", "compl", "concept", "const", "consteval", "constexpr", "constinit", "continue", "co_await", "co_return", "co_yield", "decltype", "delete", "do", "double", "else", "enum", "extern", "false", "float", "for", "goto", "if", "inline", "int", "long", "noexcept", "not", "not_eq", "nullptr", "or", "or_eq", "reflexpr", "requires", "return", "short", "signed", "sizeof", "static", "static_assert", "struct", "switch", "synchronized", "thread_local", "true", "typedef", "union", "unsigned", "using", "void", "volatile", "wchar_t", "while", "xor", "xor_eq"]
-            if prop_cpp_name in cpp_keywords:
-                prop_cpp_name = f"prop_{prop_cpp_name}"
+            prop_cpp_name = format_property_name_for_cpp(prop_name)
             header_file.write(f"\tstatic constexpr auto {prop_cpp_name} = {value_str};\n")
 
 def main():
