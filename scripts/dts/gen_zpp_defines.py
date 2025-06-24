@@ -105,14 +105,20 @@ def cpp_value_repr(prop: edtlib.Property) -> Optional[str]:
         return "true" if val else "false"
     if prop_type == "array" or prop_type == "uint8-array":
         if isinstance(val, list) and all(isinstance(x, int) for x in val):
-            # For C++ struct members, direct array initialization isn't constexpr friendly
-            # for arbitrary arrays. Returning None for now.
-            return None
+            if not val: # Empty array
+                type_str = "uint8_t" if prop_type == "uint8-array" else "int"
+                return f"std::array<{type_str}, 0>{{}}"
+            elements = ", ".join(map(str, val))
+            type_str = "uint8_t" if prop_type == "uint8-array" else "int"
+            return f"std::array<{type_str}, {len(val)}>{{{elements}}}"
         return None
     if prop_type == "string-array":
         if isinstance(val, list) and all(isinstance(x, str) for x in val):
-            # Similar to 'array', direct constexpr array of strings is tricky.
-            return None
+            if not val: # Empty array
+                return "std::array<const char*, 0>{{}}"
+            elements = ", ".join(f'"{escape(s)}"' for s in val)
+            return f"std::array<const char*, {len(val)}>{{{elements}}}"
+        return None
     # Other types like phandle, phandle-array, path, compound are generally
     # not represented as simple constexpr values, or are handled by dt_spec.
     return None
@@ -206,6 +212,7 @@ def main():
             header_file.write("#include <zephyr/drivers/pwm.h>\n")
             header_file.write("#include <zephyr/drivers/i2c.h>\n")
             header_file.write("#include <zephyr/drivers/spi.h>\n")
+            header_file.write("#include <array>\n") # For std::array
             # Add other necessary headers like <zephyr/drivers/uart.h> if UARTs are handled
             header_file.write("\n")
 
