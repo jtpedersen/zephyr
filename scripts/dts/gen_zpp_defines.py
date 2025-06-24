@@ -58,7 +58,84 @@ def classify_driver(node: edtlib.Node) -> Optional[str]:
     return "unknown"
 
 
-# List of common C++ keywords to avoid conflicts
+# --- Start of new/modified helper functions and classes ---
+
+def _generate_gpio_dt_spec(node_macro_prefix: str, node: edtlib.Node, label_str: str):
+    dt_spec_prop_name = None
+    potential_gpio_props = ["gpios", "led-gpios", "reset-gpios", "irq-gpios", "input-gpios", "output-gpios"]
+    for p_name in potential_gpio_props:
+        if p_name in node.props and node.props[p_name].type == "phandle-array":
+            dt_spec_prop_name = p_name
+            break
+    if dt_spec_prop_name:
+        return f"inline static const struct gpio_dt_spec dt_spec = GPIO_DT_SPEC_GET({node_macro_prefix}_NODE, {dt_spec_prop_name});", dt_spec_prop_name
+    return f"// INFO: No standard GPIO property found for dt_spec in {label_str}", None
+
+def _generate_pwm_dt_spec(node_macro_prefix: str, node: edtlib.Node, label_str: str):
+    if "pwms" in node.props and node.props["pwms"].type == "phandle-array":
+        return f"inline static const struct pwm_dt_spec dt_spec = PWM_DT_SPEC_GET({node_macro_prefix}_NODE, pwms);", "pwms"
+    return f"// INFO: No 'pwms' property found for dt_spec in {label_str}", None
+
+def _generate_i2c_dt_spec(node_macro_prefix: str, node: edtlib.Node, label_str: str):
+    # I2C_DT_SPEC_GET takes the node itself if it's an I2C device.
+    # No specific property name is consumed here for dt_spec_prop_name in the same way as GPIOs/PWMs.
+    return f"inline static const struct i2c_dt_spec dt_spec = I2C_DT_SPEC_GET({node_macro_prefix}_NODE);", None
+
+def _generate_spi_dt_spec(node_macro_prefix: str, node: edtlib.Node, label_str: str):
+    op_val = "0"  # Default SPI operation
+    delay_val = "0"  # Default CS delay
+    # TODO: More complex logic might be needed to get op_val and delay_val from node properties
+    return f"inline static const struct spi_dt_spec dt_spec = SPI_DT_SPEC_GET({node_macro_prefix}_NODE, {op_val}, {delay_val});", None
+
+def _generate_uart_device_ptr(node_macro_prefix: str, node: edtlib.Node, label_str: str):
+    # UARTs typically use DEVICE_DT_GET, not a specific _DT_SPEC for the device instance itself.
+    return f"inline static const struct device * const device_ptr = DEVICE_DT_GET({node_macro_prefix}_NODE);", None
+
+DT_SPEC_HANDLERS = {
+    "gpio": _generate_gpio_dt_spec,
+    "pwm": _generate_pwm_dt_spec,
+    "i2c": _generate_i2c_dt_spec,
+    "spi": _generate_spi_dt_spec,
+    "uart": _generate_uart_device_ptr, # Special case, not a 'dt_spec' but similar role
+}
+
+class CppStructBuilder:
+    def __init__(self, struct_name: str):
+        self.struct_name = struct_name
+        self._lines = []
+        self._current_indent_level = 1 # Default one level indent for members
+
+    def _indent_str(self) -> str:
+        return "\t" * self._current_indent_level
+
+    def add_comment(self, text: str):
+        self._lines.append(f"{self._indent_str()}// {text}")
+
+    def add_line(self, line_content: str):
+        self._lines.append(f"{self._indent_str()}{line_content}")
+
+    def add_constexpr_auto_member(self, name: str, value_str: Optional[str]):
+        if value_str is not None:
+            self.add_line(f"static constexpr auto {name} = {value_str};")
+    
+    def add_empty_line(self):
+        # Adds an empty line *within* the struct, respecting current indent for visual structure if needed,
+        # but typically an empty line in the list is enough.
+        self._lines.append("") # Appends an actual empty string, not an indented one.
+
+
+    def render(self) -> str:
+        # Remove potential trailing empty line before closing brace for cleaner output
+        processed_lines = self._lines
+        # Ensure there's content and the last line is just an empty string (not whitespace)
+        while processed_lines and processed_lines[-1].strip() == "":
+            processed_lines.pop()
+        
+        content = "\n".join(processed_lines)
+        return f"struct {self.struct_name} {{\n{content}\n}};"
+
+
+# List of common C++ keywords to avoid conflicts (remains unchanged)
 CPP_KEYWORDS = [
     "alignas", "alignof", "and", "and_eq", "asm", "atomic_cancel", "atomic_commit", "atomic_noexcept",
     "auto", "bitand", "bitor", "bool", "break", "case", "catch", "char", "char8_t", "char16_t",
@@ -124,67 +201,70 @@ def cpp_value_repr(prop: edtlib.Property) -> Optional[str]:
     return None
 
 
-def generate_dt_spec_and_props(header_file, node: edtlib.Node, label_str: str, driver_type: str):
-    node_macro_prefix = str2ident(label_str).upper() # Uses existing str2ident
+def generate_dt_spec_and_props(builder: CppStructBuilder, node: edtlib.Node, label_str: str, driver_type: str):
+    node_macro_prefix = str2ident(label_str).upper()
 
     # Write node_dts_label if the original dts label exists
-    if node.label: # node.label is the actual label string from DTS
-        header_file.write(f'\tstatic constexpr auto node_dts_label = "{node.label}";\n')
+    if node.label:
+        builder.add_constexpr_auto_member("node_dts_label", f'"{node.label}"')
 
-    dt_spec_prop_name = None # Store the property name used for dt_spec (e.g., "gpios")
+    dt_spec_prop_name_used = None  # Store the property name consumed by a dt_spec handler
 
-    if driver_type == "gpio":
-        potential_gpio_props = ["gpios", "led-gpios", "reset-gpios", "irq-gpios", "input-gpios", "output-gpios"]
-        for p_name in potential_gpio_props:
-            if p_name in node.props and node.props[p_name].type == "phandle-array":
-                dt_spec_prop_name = p_name
-                break
-        if dt_spec_prop_name:
-            header_file.write(f"\tinline static const struct gpio_dt_spec dt_spec = GPIO_DT_SPEC_GET({node_macro_prefix}_NODE, {dt_spec_prop_name});\n")
-        else:
-            header_file.write(f"\t// INFO: No standard GPIO property found for dt_spec in {label_str}\n")
+    handler = DT_SPEC_HANDLERS.get(driver_type)
+    if handler:
+        dt_spec_line, prop_name_from_handler = handler(node_macro_prefix, node, label_str)
+        if dt_spec_line: # dt_spec_line could be None if handler decides not to generate anything
+            builder.add_line(dt_spec_line)
+        if prop_name_from_handler: # prop_name_from_handler could be None
+            dt_spec_prop_name_used = prop_name_from_handler
+    elif driver_type != "unknown": # Avoid message for generic unknown nodes unless classified
+        builder.add_comment(f"INFO: No specific dt_spec/device_ptr handler for driver type '{driver_type}' in {label_str}")
 
-    elif driver_type == "pwm":
-        if "pwms" in node.props and node.props["pwms"].type == "phandle-array":
-            dt_spec_prop_name = "pwms"
-            header_file.write(f"\tinline static const struct pwm_dt_spec dt_spec = PWM_DT_SPEC_GET({node_macro_prefix}_NODE, {dt_spec_prop_name});\n")
-        else:
-            header_file.write(f"\t// INFO: No 'pwms' property found for dt_spec in {label_str}\n")
-
-    elif driver_type == "i2c":
-        header_file.write(f"\tinline static const struct i2c_dt_spec dt_spec = I2C_DT_SPEC_GET({node_macro_prefix}_NODE);\n")
+    # Add an empty line only if there was a dt_spec line or a comment about it
+    if handler or (driver_type != "unknown"):
+        builder.add_empty_line() 
+        
+    builder.add_comment("Standard properties from devicetree node as constexpr")
     
-    elif driver_type == "spi":
-        op_val = "0" # Default SPI operation
-        delay_val = "0" # Default CS delay
-        # More complex logic might be needed to get op_val and delay_val from node properties
-        header_file.write(f"\tinline static const struct spi_dt_spec dt_spec = SPI_DT_SPEC_GET({node_macro_prefix}_NODE, {op_val}, {delay_val});\n")
-
-    elif driver_type == "uart":
-        header_file.write(f"\t// UARTs are typically accessed via DEVICE_DT_GET({node_macro_prefix}_NODE)\n")
-        header_file.write(f"\tinline static const struct device * const device_ptr = DEVICE_DT_GET({node_macro_prefix}_NODE);\n")
-
-    header_file.write("\n\t// Standard properties from devicetree node as constexpr\n")
+    processed_props_for_constexpr = False
     for prop_name, prop_obj in node.props.items():
-        if prop_name == dt_spec_prop_name and prop_obj.type == "phandle-array":
-            continue 
-        if prop_name == "label":
+        # Skip property if it was already used by the dt_spec_handler (e.g. "gpios" for GPIO_DT_SPEC_GET)
+        if prop_name == dt_spec_prop_name_used and prop_obj.type == "phandle-array":
+            continue
+        
+        if prop_name == "label": # This is the 'label = "foo";' DTS property
             value_str = cpp_value_repr(prop_obj)
-            if value_str is not None:
-                # "label" is a common DTS property name, prefix it to be safe and consistent
-                cpp_safe_label_prop_name = format_property_name_for_cpp("prop_label")
-                header_file.write(f"\tstatic constexpr auto {cpp_safe_label_prop_name} = {value_str};\n")
+            # "label" is a common DTS property name, prefix it to be safe and consistent
+            cpp_safe_label_prop_name = format_property_name_for_cpp("prop_label")
+            builder.add_constexpr_auto_member(cpp_safe_label_prop_name, value_str)
+            processed_props_for_constexpr = True
             continue
 
+        # Skip properties that are complex and typically part of the _DT_SPEC macros
+        # or not easily representable as simple constexpr.
         if prop_obj.type in ["phandle-array", "phandle", "phandles", "path", "compound"]:
-            if prop_name not in ["reg", "interrupts"]: # Allow simple reg/interrupts if cpp_value_repr handles them
-                # header_file.write(f"\t// Property '{prop_name}' of type '{prop_obj.type}' skipped for constexpr.\n")
+            # Allow 'reg' and 'interrupts' to be processed if cpp_value_repr can handle them (e.g. as std::array)
+            if prop_name not in ["reg", "interrupts"]:
+                # builder.add_comment(f"Property '{prop_name}' of type '{prop_obj.type}' skipped for constexpr.")
                 continue
 
         value_str = cpp_value_repr(prop_obj)
         if value_str is not None:
             prop_cpp_name = format_property_name_for_cpp(prop_name)
-            header_file.write(f"\tstatic constexpr auto {prop_cpp_name} = {value_str};\n")
+            builder.add_constexpr_auto_member(prop_cpp_name, value_str)
+            processed_props_for_constexpr = True
+        # else:
+        #     builder.add_comment(f"Property '{prop_name}' of type '{prop_obj.type}' not converted to constexpr by cpp_value_repr.")
+    
+    if not processed_props_for_constexpr and not (handler or (driver_type != "unknown")):
+        # If no dt_spec and no constexpr properties were added, the "Standard properties..." comment might be lonely.
+        # Remove the comment if it's the last thing added and nothing followed.
+        if builder._lines and builder._lines[-1].strip().endswith("Standard properties from devicetree node as constexpr"):
+            builder._lines.pop() # Remove the comment
+        # Also remove the preceding empty line if it exists and was for this comment
+        if builder._lines and builder._lines[-1].strip() == "":
+             builder._lines.pop()
+
 
 def main():
     args = parse_args()
@@ -229,27 +309,30 @@ def main():
             header_file.write("namespace zpp::dt {\n\n") # User's requested namespace
 
             # Sort for deterministic output
-            sorted_labels = sorted(edt.label2node.keys()) 
+            sorted_labels = sorted(edt.label2node.keys())
 
             for label in sorted_labels:
                 node = edt.label2node[label]
                 if node.status != "okay":
                     continue
 
-                struct_name = str2ident(label) # Sanitize label for C++ struct name
+                struct_name = str2ident(label)
+                
+                # Comment for the struct itself, written directly to file before builder.render()
                 header_file.write(f"// Devicetree node: {node.path} (label: {label})\n")
-                header_file.write(f"struct {struct_name} {{\n")
+                
+                builder = CppStructBuilder(struct_name)
 
                 driver_type = classify_driver(node)
-                if driver_type is None: # classify_driver should return "unknown"
+                if driver_type is None: 
                     driver_type = "unknown"
 
-                generate_dt_spec_and_props(header_file, node, label, driver_type)
-
-                header_file.write("};\n\n")
+                generate_dt_spec_and_props(builder, node, label, driver_type)
+                
+                header_file.write(builder.render() + "\n\n")
 
             header_file.write("} // namespace zpp::dt\n")
-            
+
             sys.stdout.write(f"Generated C++ devicetree definitions in {args.header_out}\n")
 
     except IOError as e:
