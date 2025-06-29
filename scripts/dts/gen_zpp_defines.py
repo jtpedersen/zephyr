@@ -69,28 +69,28 @@ def _generate_gpio_dt_spec(node_macro_prefix: str, node: edtlib.Node, label_str:
             dt_spec_prop_name = p_name
             break
     if dt_spec_prop_name:
-        return f"inline static const struct gpio_dt_spec dt_spec = GPIO_DT_SPEC_GET({str2ident(label_str).upper()}_NODE, {dt_spec_prop_name});", dt_spec_prop_name
+        return f"inline static const struct gpio_dt_spec dt_spec = GPIO_DT_SPEC_GET({node_macro_prefix}_NODE, {dt_spec_prop_name});", dt_spec_prop_name
     return f"// INFO: No standard GPIO property found for dt_spec in {label_str}", None
 
 def _generate_pwm_dt_spec(node_macro_prefix: str, node: edtlib.Node, label_str: str):
     if "pwms" in node.props and node.props["pwms"].type == "phandle-array":
-        return f"inline static const struct pwm_dt_spec dt_spec = PWM_DT_SPEC_GET({str2ident(label_str).upper()}_NODE, pwms);", "pwms"
+        return f"inline static const struct pwm_dt_spec dt_spec = PWM_DT_SPEC_GET({node_macro_prefix}_NODE, pwms);", "pwms"
     return f"// INFO: No 'pwms' property found for dt_spec in {label_str}", None
 
 def _generate_i2c_dt_spec(node_macro_prefix: str, node: edtlib.Node, label_str: str):
     # I2C_DT_SPEC_GET takes the node itself if it's an I2C device.
     # No specific property name is consumed here for dt_spec_prop_name in the same way as GPIOs/PWMs.
-    return f"inline static const struct i2c_dt_spec dt_spec = I2C_DT_SPEC_GET({str2ident(label_str).upper()}_NODE);", None
+    return f"inline static const struct i2c_dt_spec dt_spec = I2C_DT_SPEC_GET({node_macro_prefix}_NODE);", None
 
 def _generate_spi_dt_spec(node_macro_prefix: str, node: edtlib.Node, label_str: str):
     op_val = "0"  # Default SPI operation
     delay_val = "0"  # Default CS delay
     # TODO: More complex logic might be needed to get op_val and delay_val from node properties
-    return f"inline static const struct spi_dt_spec dt_spec = SPI_DT_SPEC_GET({str2ident(label_str).upper()}_NODE, {op_val}, {delay_val});", None
+    return f"inline static const struct spi_dt_spec dt_spec = SPI_DT_SPEC_GET({node_macro_prefix}_NODE, {op_val}, {delay_val});", None
 
 def _generate_uart_device_ptr(node_macro_prefix: str, node: edtlib.Node, label_str: str):
     # UARTs typically use DEVICE_DT_GET, not a specific _DT_SPEC for the device instance itself.
-    return f"inline static const struct device * const device_ptr = DEVICE_DT_GET({str2ident(label_str).upper()}_NODE);", None
+    return f"inline static const struct device * const device_ptr = DEVICE_DT_GET({node_macro_prefix}_NODE);", None
 
 DT_SPEC_HANDLERS = {
     "gpio": _generate_gpio_dt_spec,
