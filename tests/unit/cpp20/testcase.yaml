@@ -1,0 +1,4 @@
+tests:
+  cpp.standard:
+    tags: cpp2x_tests
+    type: unit
