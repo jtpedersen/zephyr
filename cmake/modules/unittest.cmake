@@ -21,6 +21,8 @@ enable_language(C CXX ASM)
 
 include(${ZEPHYR_BASE}/cmake/target_toolchain_flags.cmake)
 
+
+
 # Parameters:
 #   SOURCES: list of source files, default main.c
 #   INCLUDE: list of additional include paths relative to ZEPHYR_BASE
@@ -51,6 +53,9 @@ endif()
 add_executable(testbinary ${SOURCES})
 add_library(test_interface INTERFACE)
 target_link_libraries(testbinary PRIVATE test_interface)
+
+
+include(unittest_compiler)
 
 set(KOBJ_TYPES_H_TARGET kobj_types_h_target)
 include(${ZEPHYR_BASE}/cmake/kobj.cmake)
@@ -121,6 +126,8 @@ target_link_libraries(testbinary PRIVATE
   ${EXTRA_LDFLAGS_AS_LIST}
   )
 
+message("CXX_STANDARD = ${CXX_STANDARD}")
+  
 target_compile_options(test_interface INTERFACE $<TARGET_PROPERTY:compiler,debug>)
 
 if(CONFIG_COVERAGE)

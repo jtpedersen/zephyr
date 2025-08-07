@@ -126,6 +126,24 @@ function(zephyr_compile_options)
   endif()
 endfunction()
 
+function(ztest_compile_options)
+  if(ARGV0 STREQUAL "PROPERTY")
+    set(property $<TARGET_PROPERTY:compiler,${ARGV1}>)
+    set(property_defined $<BOOL:${property}>)
+    if(ARGC GREATER 3)
+      message(FATAL_ERROR "zephyr_compile_options(PROPERTY <prop> [<var>]) "
+                          "called with too many arguments."
+      )
+    elseif(ARGC EQUAL 3)
+      target_compile_options(test_interface INTERFACE $<${property_defined}:${property}${ARGV2}>)
+    else()
+      target_compile_options(test_interface INTERFACE ${property})
+    endif()
+  else()
+    target_compile_options(test_interface INTERFACE ${ARGV})
+  endif()
+endfunction()
+
 # https://cmake.org/cmake/help/latest/command/target_link_libraries.html
 function(zephyr_link_libraries)
   if(ARGV0 STREQUAL "PROPERTY")
@@ -144,6 +162,25 @@ function(zephyr_link_libraries)
     target_link_libraries(zephyr_interface INTERFACE ${ARGV})
   endif()
 endfunction()
+
+function(ztest_link_libraries)
+  if(ARGV0 STREQUAL "PROPERTY")
+    set(property $<TARGET_PROPERTY:linker,${ARGV1}>)
+    set(property_defined $<BOOL:${property}>)
+    if(ARGC GREATER 3)
+      message(FATAL_ERROR "zephyr_link_options(PROPERTY <prop> [<val>]) "
+                          "called with too many arguments."
+      )
+    elseif(ARGC EQUAL 3)
+      target_link_libraries(test_interface INTERFACE $<${property_defined}:${property}${ARGV2}>)
+    else()
+      target_link_libraries(test_interface INTERFACE ${property})
+    endif()
+  else()
+    target_link_libraries(test_interface INTERFACE ${ARGV})
+  endif()
+endfunction()
+
 
 function(zephyr_libc_link_libraries)
   set_property(TARGET zephyr_interface APPEND PROPERTY LIBC_LINK_LIBRARIES ${ARGV})
